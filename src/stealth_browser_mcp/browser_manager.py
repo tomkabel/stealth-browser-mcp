@@ -27,6 +27,11 @@ from .proxy_utils import (
     parse_proxy_config,
     redact_launch_arg,
 )
+from .proxy_detector import ProxyDetector
+
+DEFAULT_PROXY_HOST = os.getenv("STEALTH_BROWSER_PROXY_HOST", "localhost")
+DEFAULT_PROXY_PORT = int(os.getenv("STEALTH_BROWSER_PROXY_PORT", "8081"))
+AUTO_DETECT_PROXY = os.getenv("STEALTH_BROWSER_AUTO_PROXY", "true").lower() == "true"
 
 HEADLESS_UA_TOKEN = "HeadlessChrome/"
 HEADLESS_UA_PROBE_TIMEOUT = 40.0
@@ -427,7 +432,36 @@ class BrowserManager:
                     launch_proxy_server = proxy_forwarder.proxy_server
                 else:
                     launch_proxy_server = proxy_config.server
-            
+
+            if not options.proxy and AUTO_DETECT_PROXY:
+                proxy_url = f"http://{DEFAULT_PROXY_HOST}:{DEFAULT_PROXY_PORT}"
+                if await ProxyDetector.is_port_listening(
+                    DEFAULT_PROXY_HOST, DEFAULT_PROXY_PORT
+                ):
+                    if await ProxyDetector.test_proxy_functionality(proxy_url):
+                        try:
+                            proxy_config = parse_proxy_config(proxy_url)
+                            launch_proxy_server = proxy_config.server
+                            debug_logger.log_info(
+                                "browser_manager",
+                                "spawn_browser",
+                                f"Auto-detected functional proxy at {proxy_url}",
+                            )
+                        except ProxyConfigError:
+                            pass
+                    else:
+                        debug_logger.log_warning(
+                            "browser_manager",
+                            "spawn_browser",
+                            f"Port {DEFAULT_PROXY_PORT} listening but proxy not functional",
+                        )
+                else:
+                    debug_logger.log_info(
+                        "browser_manager",
+                        "spawn_browser",
+                        f"No proxy detected on {DEFAULT_PROXY_HOST}:{DEFAULT_PROXY_PORT}",
+                    )
+
             # Detect the best available browser executable (Chrome, Chromium, or Edge)
             browser_executable = check_browser_executable()
             if not browser_executable:
